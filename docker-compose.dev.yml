@@ -1,0 +1,7 @@
+services:
+  app:
+    build:
+      target: builder
+    volumes:
+      - .:/build
+    command: sleep infinity

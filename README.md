@@ -1,6 +1,6 @@
-# FastAPI + Dev Containers + uv: The Ultimate Setup Guide
+# FastAPI + Dev Containers + uv: Docker Compose Workflow
 
-A reference project showing how to set up VS Code Dev Containers for Python projects using **uv** as the package manager and **FastAPI** as the example framework. Develop, debug, and run your app entirely inside a container with modern Python tooling.
+A reference project showing how to set up VS Code Dev Containers for Python projects using **uv** as the package manager and **FastAPI** as the example framework. This version uses **Docker Compose** for both app runtime and devcontainer startup.
 
 ## Why Dev Containers + uv?
 
@@ -19,13 +19,14 @@ A reference project showing how to set up VS Code Dev Containers for Python proj
 1. Clone the repo:
    ```bash
    git clone <repo-url>
-   cd fastapi-container
+  cd fastapi_practice
    ```
 
 2. Open in VS Code and reopen in the Dev Container:
    - Open the Command Palette (`Cmd+Shift+P` / `Ctrl+Shift+P`)
    - Select **Dev Containers: Reopen in Container**
-   - Wait for the container to build and dependencies to install
+  - VS Code starts the `app` service from `docker-compose.yml` + `docker-compose.dev.yml`
+  - Wait for the container to build and dependencies to install
 
 3. Run the app:
    ```bash
@@ -46,6 +47,8 @@ A reference project showing how to set up VS Code Dev Containers for Python proj
 │   └── cache.py             # Sample data module
 ├── app.py                   # FastAPI application
 ├── Dockerfile               # Multi-stage build (builder + production)
+├── docker-compose.yml       # Base compose file (build + ports)
+├── docker-compose.dev.yml   # Dev override (builder target + bind mount + sleep)
 ├── pyproject.toml           # Project metadata and dependencies (uv)
 ├── uv.lock                  # Locked dependency versions
 ├── .python-version          # Python version pin (3.13)
@@ -80,17 +83,48 @@ CMD [".venv/bin/python3", "-m", "uvicorn", "app:app", "--host", "0.0.0.0", "--po
 - Lockfile is copied before app code so dependency layers are cached across builds.
 - Production stage has no uv and no dev dependencies, keeping the image small.
 
+### Docker Compose Files
+
+The project uses two compose files layered together:
+
+```yaml
+# docker-compose.yml (base)
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+```
+
+```yaml
+# docker-compose.dev.yml (development override)
+services:
+  app:
+    build:
+      target: builder
+    volumes:
+      - .:/build
+    command: sleep infinity
+```
+
+Why this split works well:
+- `docker-compose.yml` defines the default app image build and exposed port.
+- `docker-compose.dev.yml` switches to the `builder` stage, mounts your source for live edits, and keeps the container running for VS Code attach/debug.
+
 ### The Dev Container
 
-The Dev Container targets the **builder** stage (not production), so you get uv and dev dependencies inside the container:
+The devcontainer uses Docker Compose and attaches to the `app` service:
 
 ```jsonc
 // .devcontainer/devcontainer.json
 {
-  "build": {
-    "dockerfile": "../Dockerfile",
-    "target": "builder"          // Use the builder stage for development
-  },
+  "dockerComposeFile": [
+    "../docker-compose.yml",
+    "../docker-compose.dev.yml"
+  ],
+  "service": "app",
   "customizations": {
     "vscode": {
       "extensions": ["ms-python.python", "ms-python.debugpy"],
@@ -99,8 +133,12 @@ The Dev Container targets the **builder** stage (not production), so you get uv 
       }
     }
   },
+  "containerEnv": {
+    // Add environment variables here if needed
+  },
   "forwardPorts": [8000],
-  "postCreateCommand": "cd /build && uv sync --frozen"  // Includes dev deps
+  "workspaceFolder": "/build",
+  "postCreateCommand": "uv sync --frozen"
 }
 ```
 
@@ -108,7 +146,8 @@ The Dev Container targets the **builder** stage (not production), so you get uv 
 - VS Code automatically installs the Python and debugpy extensions.
 - The Python interpreter points to the venv created by uv.
 - Port 8000 is forwarded to your host machine.
-- `postCreateCommand` runs `uv sync --frozen` (with dev deps like debugpy) after the container is created.
+- The workspace inside the container is `/build`, matching the bind mount from `docker-compose.dev.yml`.
+- `postCreateCommand` runs `uv sync --frozen` after the container is created.
 
 ### Debugging
 
@@ -172,7 +211,79 @@ The production image contains only the Python runtime, the venv, and your applic
    }
    ```
 
-5. **Additional services (database, Redis)?** Use a `docker-compose.yml` and point `devcontainer.json` to it with `"dockerComposeFile"` instead of `"build"`.
+5. **Additional services (database, Redis)?** Add them to `docker-compose.yml` (or another override file), then include that file in `dockerComposeFile` and connect via service name from your app.
+
+## Template: Devcontainer + Docker Compose
+
+Use this template when your project already has Docker Compose and you want a devcontainer setup with debugging support.
+
+### 1) Base compose file
+
+```yaml
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+```
+
+### 2) Development override compose file
+
+```yaml
+services:
+  app:
+    build:
+      target: builder
+    volumes:
+      - .:/workspace
+    command: sleep infinity
+```
+
+### 3) Devcontainer configuration
+
+```jsonc
+{
+  "name": "Python Dev Container",
+  "dockerComposeFile": [
+    "../docker-compose.yml",
+    "../docker-compose.dev.yml"
+  ],
+  "service": "app",
+  "workspaceFolder": "/workspace",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-python.debugpy"
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "/workspace/.venv/bin/python3"
+      }
+    }
+  },
+  "forwardPorts": [8000],
+  "postCreateCommand": "uv sync --frozen"
+}
+```
+
+### 4) Debug launch configuration
+
+```jsonc
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "(devcontainer) Debug App",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["app:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    }
+  ]
+}
+```
 
 ## API Endpoints
 

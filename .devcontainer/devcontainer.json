@@ -1,0 +1,21 @@
+{
+  "name": "FastAPI Dev Container",
+  "build": {
+    "dockerfile": "../Dockerfile",
+    "context": "..",
+    "target": "builder"
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-python.debugpy"
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "/build/.venv/bin/python3"
+      }
+    }
+  },
+  "forwardPorts": [8000],
+  "postCreateCommand": "cd /build && uv sync --frozen"
+}
